@@ -1,0 +1,7 @@
+{
+  "name": "HealthBite: Gout & 'Three Highs' Diet Assistant",
+  "description": "A smart nutrition assistant for managing gout, hypertension, and hyperglycemia. Upload meal photos or menu text for instant health analysis and restaurant suitability scores.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
