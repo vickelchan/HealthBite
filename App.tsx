@@ -1,11 +1,12 @@
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { 
   Camera, Upload, Utensils, Search, Heart, AlertCircle, RefreshCw, 
   ExternalLink, Sparkles, Star, FileText, Lightbulb, Flame, 
-  ShieldAlert, BookOpen, ChevronRight, Info, ClipboardList
+  ShieldAlert, BookOpen, ChevronRight, Info, ClipboardList, Key,
+  ChevronDown
 } from 'lucide-react';
-import { AppState } from './types';
+import { AppState, HealthStatus } from './types';
 import { analyzeMeal, searchRestaurantInfo } from './geminiService';
 import { ResultCard } from './components/ResultCard';
 import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts';
@@ -14,6 +15,7 @@ type Tab = 'analyze' | 'guide';
 
 const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<Tab>('analyze');
+  const [hasKey, setHasKey] = useState<boolean>(true);
   const [state, setState] = useState<AppState>({
     isAnalyzing: false,
     result: null,
@@ -22,6 +24,23 @@ const App: React.FC = () => {
   });
   const [inputText, setInputText] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const checkKey = async () => {
+      if (window.aistudio && typeof window.aistudio.hasSelectedApiKey === 'function') {
+        const selected = await window.aistudio.hasSelectedApiKey();
+        setHasKey(selected);
+      }
+    };
+    checkKey();
+  }, []);
+
+  const handleSelectKey = async () => {
+    if (window.aistudio && typeof window.aistudio.openSelectKey === 'function') {
+      await window.aistudio.openSelectKey();
+      setHasKey(true); // Assume success per race condition rule
+    }
+  };
 
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -40,7 +59,12 @@ const App: React.FC = () => {
         });
         setState(prev => ({ ...prev, result, isAnalyzing: false }));
       } catch (err: any) {
-        setState(prev => ({ ...prev, isAnalyzing: false, error: err.message }));
+        if (err.message.includes("Requested entity was not found")) {
+          setHasKey(false);
+          setState(prev => ({ ...prev, isAnalyzing: false, error: "請先選擇有效的付費 API 金鑰以使用進階分析功能。" }));
+        } else {
+          setState(prev => ({ ...prev, isAnalyzing: false, error: err.message }));
+        }
       }
     };
     reader.readAsDataURL(file);
@@ -209,6 +233,28 @@ const App: React.FC = () => {
           守護 <span className="text-emerald-600 font-bold underline decoration-emerald-200">痛風與三高</span> 患者的每一餐
         </p>
       </header>
+
+      {/* API Key Selection Warning */}
+      {!hasKey && (
+        <div className="mb-8 p-6 bg-amber-50 rounded-3xl border-2 border-amber-200 shadow-lg animate-bounce-short">
+          <div className="flex items-start gap-4">
+            <div className="p-3 bg-amber-100 rounded-2xl text-amber-600">
+              <Key size={24} />
+            </div>
+            <div>
+              <h3 className="font-black text-amber-900 mb-1">需要 API 金鑰</h3>
+              <p className="text-amber-800 text-sm mb-4">使用進階連網與 Pro 分析模型需要您選擇付費專案的金鑰。</p>
+              <button 
+                onClick={handleSelectKey}
+                className="bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-6 rounded-xl transition-all shadow-md flex items-center gap-2"
+              >
+                <Key size={18} /> 選擇金鑰
+              </button>
+              <a href="https://ai.google.dev/gemini-api/docs/billing" target="_blank" className="text-xs text-amber-600 underline block mt-2">瞭解計費說明</a>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Main Content Area */}
       {activeTab === 'analyze' ? (
@@ -437,6 +483,29 @@ const App: React.FC = () => {
                   </div>
                 )}
               </div>
+
+              {/* Grounding Sources */}
+              {state.result.groundingSources && state.result.groundingSources.length > 0 && (
+                <div className="bg-slate-100 rounded-3xl p-8 border border-slate-200 mb-8">
+                  <h4 className="text-xs font-black text-slate-500 mb-4 flex items-center gap-2 uppercase tracking-widest">
+                    <Search size={14} /> 醫學文獻與連線參考來源
+                  </h4>
+                  <div className="space-y-3">
+                    {state.result.groundingSources.map((source, idx) => (
+                      <a 
+                        key={idx} 
+                        href={source.uri} 
+                        target="_blank" 
+                        rel="noopener noreferrer"
+                        className="flex items-center justify-between p-4 bg-white rounded-2xl border border-slate-200 hover:border-emerald-300 hover:text-emerald-700 transition-all group shadow-sm"
+                      >
+                        <span className="text-sm font-bold truncate pr-4">{source.title}</span>
+                        <ExternalLink size={16} className="shrink-0 opacity-30 group-hover:opacity-100 transition-opacity" />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </>
@@ -444,7 +513,7 @@ const App: React.FC = () => {
         <DietaryGuideView />
       )}
 
-      {/* Navigation (Existing) */}
+      {/* Navigation */}
       <nav className="fixed bottom-0 left-0 w-full bg-white/80 backdrop-blur-xl border-t border-slate-100 px-6 py-4 flex justify-around items-center z-50 shadow-[0_-10px_25px_-5px_rgba(0,0,0,0.05)]">
         <button 
           onClick={() => setActiveTab('analyze')}
@@ -465,6 +534,21 @@ const App: React.FC = () => {
           <span className="text-[10px] font-black uppercase tracking-widest">飲食指南</span>
         </button>
       </nav>
+
+      {/* Error Toast */}
+      {state.error && (
+        <div className="fixed top-8 left-1/2 -translate-x-1/2 w-full max-w-sm px-4 z-[100] animate-in slide-in-from-top duration-300">
+          <div className="bg-red-600 text-white p-4 rounded-2xl shadow-2xl flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <AlertCircle size={20} />
+              <p className="text-xs font-bold leading-tight">{state.error}</p>
+            </div>
+            <button onClick={() => setState(s => ({...s, error: null}))} className="p-1 hover:bg-white/20 rounded-lg">
+              <ChevronDown size={18} />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
